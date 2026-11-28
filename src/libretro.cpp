@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <chrono>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "gl_headers.h"
@@ -458,6 +459,19 @@ void retro_run(void)
     uint16 buttons = GetInputButtons();
     ApplyControllerState(1, buttons);
 
+    // MPE profile (NUANCE_MPE_PROF=1 in the environment): where the time
+    // goes per MPE, to see whether running MPEs on threads of their own
+    // could pay. Every 64th pass through the loop each MPE's step is timed
+    // on its own (timing every step would cost more than the steps); every
+    // pass counts which MPEs are running. Logged every 600 frames.
+    static int prof = -1;
+    if (prof < 0) {
+        const char* e = getenv("NUANCE_MPE_PROF");
+        prof = (e && *e && *e != '0') ? 1 : 0;
+    }
+    static uint64 prof_ns[4], prof_samples, prof_run[4], prof_passes, prof_frames, prof_loop_us;
+    const uint64 prof_loop_start = prof ? useconds_since_start() : 0;
+
     // Run emulation until video trigger or real-time budget (~16ms for 60fps)
     nuonEnv.trigger_render_video = false;
     uint32 cycles = 0;
@@ -475,9 +489,24 @@ void retro_run(void)
     {
         cycles++;
 
-        for (int i = 3; i >= 0; --i)
-            if (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)
-                nuonEnv.mpe[i].FetchDecodeExecute();
+        if (prof && (cycles & 63) == 0) {
+            for (int i = 3; i >= 0; --i) {
+                if (nuonEnv.mpe[i].mpectl & MPECTRL_MPEGO) prof_run[i]++;
+                const auto t0 = std::chrono::steady_clock::now();
+                if (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)
+                    nuonEnv.mpe[i].FetchDecodeExecute();
+                prof_ns[i] += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+            }
+            prof_samples++;
+        } else {
+            if (prof)
+                for (int i = 0; i < 4; ++i)
+                    if (nuonEnv.mpe[i].mpectl & MPECTRL_MPEGO) prof_run[i]++;
+            for (int i = 3; i >= 0; --i)
+                if (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)
+                    nuonEnv.mpe[i].FetchDecodeExecute();
+        }
+        if (prof) prof_passes++;
 
         if (nuonEnv.pendingCommRequests)
             DoCommBusController();
@@ -586,6 +615,22 @@ void retro_run(void)
         // Software fallback - black frame
         memset(framebuffer, 0, sizeof(framebuffer));
         video_cb(framebuffer, FB_WIDTH, FB_HEIGHT, FB_WIDTH * 4);
+    }
+
+    if (prof) {
+        prof_loop_us += useconds_since_start() - prof_loop_start;
+        if (++prof_frames % 600 == 0 && prof_samples) {
+            uint64 tot = 0;
+            for (int i = 0; i < 4; ++i) tot += prof_ns[i];
+            log_printf("MPE profile, %llu frames: %.0f loop passes per frame, emulation %.1f ms per frame\n",
+                       (unsigned long long)prof_frames, (double)prof_passes / prof_frames, prof_loop_us / 1000.0 / prof_frames);
+            for (int i = 3; i >= 0; --i)
+                log_printf("  mpe%d: %5.1f%% of the MPEs' time, running in %5.1f%% of passes, %.0f ns per step\n", i,
+                           tot ? 100.0 * prof_ns[i] / tot : 0.0, 100.0 * prof_run[i] / prof_passes,
+                           (double)prof_ns[i] / prof_samples);
+            memset(prof_ns, 0, sizeof(prof_ns)); memset(prof_run, 0, sizeof(prof_run));
+            prof_samples = prof_passes = prof_frames = prof_loop_us = 0;
+        }
     }
 
     // Audio: drain the host audio ring. DrainAudioRing emits native-endian s16
