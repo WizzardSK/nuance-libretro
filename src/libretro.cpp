@@ -649,6 +649,27 @@ void retro_run(void)
             }
         }
 
+        // NUANCE_TRACE_DETAIL=<from>:<to>:<mpe>: from step <from> to <to>,
+        // every register of that MPE after each of its steps
+        static uint64 det_from = 0, det_to = 0; static int det_mpe = -1, det_init = 0;
+        if (!det_init) {
+            det_init = 1;
+            if (const char* e = getenv("NUANCE_TRACE_DETAIL"))
+                if (sscanf(e, "%llu:%llu:%d", (unsigned long long*)&det_from, (unsigned long long*)&det_to, &det_mpe) != 3) det_mpe = -1;
+        }
+        if (trace && det_mpe >= 0 && g_trace_steps >= det_from && g_trace_steps <= det_to) {
+            for (int i = 3; i >= 0; --i) {
+                if (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)
+                    nuonEnv.mpe[i].FetchDecodeExecute();
+                if (i == det_mpe) {
+                    const MPE& m = nuonEnv.mpe[i];
+                    fprintf(trace, "D %llu pc=%08X", (unsigned long long)g_trace_steps, m.pcexec);
+                    for (int r = 0; r < 32 + 3 + 13; ++r) fprintf(trace, " %08X", m.reg_union[r]);
+                    fprintf(trace, " ctl=%08X int=%08X/%08X comm=%08X %08X %08X %08X %08X\n", m.mpectl, m.intsrc, m.inten1,
+                            m.commctl, m.commrecv[0], m.commrecv[1], m.commrecv[2], m.commrecv[3]);
+                }
+            }
+        } else
         if (prof && (cycles & 63) == 0) {
             for (int i = 3; i >= 0; --i) {
                 if (nuonEnv.mpe[i].mpectl & MPECTRL_MPEGO) prof_run[i]++;
