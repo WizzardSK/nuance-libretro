@@ -12,6 +12,14 @@ extern uint32 vdgCLUT[];
 FILE *commLogFile;
 #endif
 
+/* MPE profile (libretro.cpp, NUANCE_MPE_PROF): commbus packets by sender and
+ * target (4 = a device: audio, video, ...), failed sends, and DMA transfers
+ * per MPE (linear, bilinear). Counted only while g_mpe_prof is set. */
+int g_mpe_prof;
+uint64 g_prof_comm[4][5];
+uint64 g_prof_commfail[4];
+uint64 g_prof_dma[4][2];
+
 void DoCommBusController(void)
 {
   static uint32 currentTransmitID = 0;
@@ -60,6 +68,7 @@ void DoCommBusController(void)
       nuonEnv.mpe[currentTransmitID].TriggerInterrupt(INT_COMMXMIT);
       nuonEnv.mpe[target].TriggerInterrupt(INT_COMMRECV);
       nuonEnv.pendingCommRequests--;
+      if (g_mpe_prof) g_prof_comm[currentTransmitID][target]++;
 
 #ifdef LOG_COMM
       fprintf(commLogFile,"Comm packet sent: MPE%ld->MPE%ld, packet contents = {$%lx,$%lx,$%lx,$%lx, comminfo = $%lx\n",
@@ -76,6 +85,7 @@ void DoCommBusController(void)
     else
     {
       //xmit failed
+      if (g_mpe_prof) g_prof_commfail[currentTransmitID]++;
       if(nuonEnv.mpe[currentTransmitID].commctl & COMM_XMIT_RETRY_BIT)
       {
 #ifdef LOG_COMM
@@ -103,6 +113,7 @@ void DoCommBusController(void)
     //Reserved MPE ID or hardware target (eg audio)
 
     //Pretend the device received the packet
+    if (g_mpe_prof) g_prof_comm[currentTransmitID][4]++;
     nuonEnv.mpe[currentTransmitID].commctl &= (~COMM_XMIT_BUFFER_FULL_BIT);
     nuonEnv.mpe[currentTransmitID].TriggerInterrupt(INT_COMMXMIT);
 

@@ -12,6 +12,9 @@
 #include "NuonMemoryMap.h"
 #include "NuonEnvironment.h"
 
+extern int g_mpe_prof;          /* comm.cpp: MPE profile */
+extern uint64 g_prof_dma[4][2];
+
 extern NuonEnvironment nuonEnv;
 void UnimplementedBilinearDMAHandler(MPE& mpe, const uint32 flags, const uint32 baseaddr, const uint32 xinfo, const uint32 yinfo, const uint32 intaddr);
 
@@ -616,6 +619,7 @@ void UnimplementedBilinearDMAHandler(MPE& mpe, const uint32 flags, const uint32 
 
 void DMALinear(MPE& mpe, const uint32 flags, const uint32 baseaddr, const uint32 intaddr)
 {
+  if (g_mpe_prof) g_prof_dma[mpe.mpeIndex & 3][0]++;
   const bool bRemote = flags & (1U << 28);
   const bool bDirect = flags & (1U << 27);
   const bool bDup = (flags & (3U << 26)); //bDup = dup | direct
@@ -977,6 +981,7 @@ void DMALinear(MPE &mpe)
 
 void DMABiLinear(MPE &mpe, const uint32 flags, const uint32 baseaddr, const uint32 xinfo, const uint32 yinfo, const uint32 intaddr)
 {
+  if (g_mpe_prof) g_prof_dma[mpe.mpeIndex & 3][1]++;
   // T3K special cases to optimize perf for these tiny batches (usually overall just ~16-64 values to write)
   // Note that these could be removed again, as also handled with the 'standard' pipeline, its just a much simpler codepath/early-out
   // Note that these obviously also work for all other apps that trigger these

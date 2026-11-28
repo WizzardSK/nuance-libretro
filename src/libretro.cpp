@@ -459,6 +459,8 @@ void retro_run(void)
     uint16 buttons = GetInputButtons();
     ApplyControllerState(1, buttons);
 
+    extern int g_mpe_prof;
+    extern uint64 g_prof_comm[4][5], g_prof_commfail[4], g_prof_dma[4][2];
     // MPE profile (NUANCE_MPE_PROF=1 in the environment): where the time
     // goes per MPE, to see whether running MPEs on threads of their own
     // could pay. Every 64th pass through the loop each MPE's step is timed
@@ -468,6 +470,7 @@ void retro_run(void)
     if (prof < 0) {
         const char* e = getenv("NUANCE_MPE_PROF");
         prof = (e && *e && *e != '0') ? 1 : 0;
+        g_mpe_prof = prof;
     }
     static uint64 prof_ns[4], prof_samples, prof_run[4], prof_passes, prof_frames, prof_loop_us;
     const uint64 prof_loop_start = prof ? useconds_since_start() : 0;
@@ -628,6 +631,21 @@ void retro_run(void)
                 log_printf("  mpe%d: %5.1f%% of the MPEs' time, running in %5.1f%% of passes, %.0f ns per step\n", i,
                            tot ? 100.0 * prof_ns[i] / tot : 0.0, 100.0 * prof_run[i] / prof_passes,
                            (double)prof_ns[i] / prof_samples);
+            // how much the MPEs talk to each other: commbus packets by
+            // sender and target, failed sends, DMA transfers, per frame
+            for (int i = 3; i >= 0; --i) {
+                char line[256]; int n = 0;
+                n += snprintf(line + n, sizeof(line) - n, "  mpe%d sends per frame:", i);
+                for (int t = 0; t < 4; ++t)
+                    if (g_prof_comm[i][t]) n += snprintf(line + n, sizeof(line) - n, " ->mpe%d %.1f", t, (double)g_prof_comm[i][t] / prof_frames);
+                if (g_prof_comm[i][4]) n += snprintf(line + n, sizeof(line) - n, " ->device %.1f", (double)g_prof_comm[i][4] / prof_frames);
+                if (g_prof_commfail[i]) n += snprintf(line + n, sizeof(line) - n, ", failed %.1f", (double)g_prof_commfail[i] / prof_frames);
+                n += snprintf(line + n, sizeof(line) - n, "; DMA linear %.1f, bilinear %.1f",
+                              (double)g_prof_dma[i][0] / prof_frames, (double)g_prof_dma[i][1] / prof_frames);
+                log_printf("%s\n", line);
+            }
+            memset(g_prof_comm, 0, sizeof(uint64) * 4 * 5); memset(g_prof_commfail, 0, sizeof(uint64) * 4);
+            memset(g_prof_dma, 0, sizeof(uint64) * 4 * 2);
             memset(prof_ns, 0, sizeof(prof_ns)); memset(prof_run, 0, sizeof(prof_run));
             prof_samples = prof_passes = prof_frames = prof_loop_us = 0;
         }
