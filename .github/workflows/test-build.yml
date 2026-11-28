@@ -12,12 +12,13 @@ jobs:
         include:
           - { runner: ubuntu-24.04, arch: x86_64 }
           - { runner: ubuntu-24.04-arm, arch: aarch64 }
+          - { runner: ubuntu-24.04, arch: x86_64-ubsan, flags: "-fsanitize=undefined -fno-omit-frame-pointer -g" }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
         with: { submodules: recursive }
       - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libx11-dev libglx-dev
-      - run: cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRETRO=ON -B build
+      - run: cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRETRO=ON "-DCMAKE_C_FLAGS=${{ matrix.flags }}" "-DCMAKE_CXX_FLAGS=${{ matrix.flags }}" "-DCMAKE_SHARED_LINKER_FLAGS=${{ matrix.flags }}" -B build
       - run: cmake --build build --target nuance_libretro --parallel 4
       - uses: actions/upload-artifact@v4
         with:
