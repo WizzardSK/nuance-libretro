@@ -318,7 +318,9 @@ void retro_init(void)
 // the real machine; the order of their accesses within a slice is no longer
 // the one-step-each interleave of the single-threaded loop.
 // ---------------------------------------------------------------------------
-static const uint32 MPE_SLICE = 1000;   // divides the 5000-step timer period
+// steps per slice, a divisor of the 5000-step timer period; NUANCE_MPE_SLICE
+// in the environment sets another one, for testing
+static uint32 MPE_SLICE = 1000;
 static bool opt_mpe_threads;
 
 struct MpeWorker {
@@ -364,6 +366,10 @@ static void mpe_worker_main(MpeWorker* w)
 static void mpe_workers_start()
 {
     if (mpe_workers_running) return;
+    if (const char* e = getenv("NUANCE_MPE_SLICE")) {
+        const uint32 v = (uint32)atoi(e);
+        if (v && 5000 % v == 0) MPE_SLICE = v;
+    }
     mpe_workers_quit = false;
     for (int i = 0; i < 2; ++i) {
         mpe_workers[i].mpe = 1 + i;
@@ -372,7 +378,7 @@ static void mpe_workers_start()
         mpe_workers[i].thread = std::thread(mpe_worker_main, &mpe_workers[i]);
     }
     mpe_workers_running = true;
-    log_printf("libretro: MPE1 and MPE2 run on threads of their own\n");
+    log_printf("libretro: MPE1 and MPE2 run on threads of their own, %u steps a slice\n", MPE_SLICE);
 }
 
 static void mpe_workers_stop()
