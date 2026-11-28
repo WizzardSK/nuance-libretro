@@ -672,6 +672,12 @@ void retro_run(void)
         }
         if (trace && det_mpe >= 0 && g_trace_steps >= det_from && g_trace_steps <= det_to) {
             for (int i = 3; i >= 0; --i) {
+                if (i == det_mpe) {
+                    char pkt[1024];
+                    nuonEnv.mpe[i].PrintInstructionCachePacket(pkt, sizeof(pkt), nuonEnv.mpe[i].pcexec);
+                    for (char* c = pkt; *c; ++c) if (*c == '\n' || *c == '\r') *c = ' ';
+                    fprintf(trace, "P %llu %08X %s\n", (unsigned long long)g_trace_steps, nuonEnv.mpe[i].pcexec, pkt);
+                }
                 if (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)
                     nuonEnv.mpe[i].FetchDecodeExecute();
                 if (i == det_mpe) {
