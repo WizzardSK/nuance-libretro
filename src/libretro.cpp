@@ -678,8 +678,25 @@ void retro_run(void)
                     for (char* c = pkt; *c; ++c) if (*c == '\n' || *c == '\r') *c = ' ';
                     fprintf(trace, "P %llu %08X %s\n", (unsigned long long)g_trace_steps, nuonEnv.mpe[i].pcexec, pkt);
                 }
+                static int watch_mpe = -2; static uint32 watch_off = 0;
+                if (watch_mpe == -2) {
+                    watch_mpe = -1;
+                    if (const char* e = getenv("NUANCE_WATCH")) sscanf(e, "%d:%x", &watch_mpe, &watch_off);
+                }
+                uint32 wbefore = 0;
+                if (watch_mpe >= 0) memcpy(&wbefore, &nuonEnv.mpe[watch_mpe].dtrom[watch_off], 4);
                 if (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)
                     nuonEnv.mpe[i].FetchDecodeExecute();
+                if (watch_mpe >= 0) {
+                    uint32 wafter; memcpy(&wafter, &nuonEnv.mpe[watch_mpe].dtrom[watch_off], 4);
+                    if (wafter != wbefore) {
+                        char pkt[1024];
+                        nuonEnv.mpe[i].PrintInstructionCachePacket(pkt, sizeof(pkt), nuonEnv.mpe[i].pcexec);
+                        for (char* c = pkt; *c; ++c) if (*c == '\n' || *c == '\r') *c = ' ';
+                        fprintf(trace, "W %llu mpe%d %08X -> %08X (mpe%d now at %08X: %s)\n", (unsigned long long)g_trace_steps, i,
+                                SwapBytes(wbefore), SwapBytes(wafter), i, nuonEnv.mpe[i].pcexec, pkt);
+                    }
+                }
                 if (i == det_mpe) {
                     const MPE& m = nuonEnv.mpe[i];
                     fprintf(trace, "D %llu pc=%08X", (unsigned long long)g_trace_steps, m.pcexec);
