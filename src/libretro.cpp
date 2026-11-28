@@ -602,6 +602,21 @@ void retro_run(void)
     if (opt_mpe_threads && !mpe_workers_running)
         mpe_workers_start();
 
+    // NUANCE_TRACE=<file>: deterministic time (timer.cpp) and, every 64 loop
+    // steps, the four MPEs' pcexec and a hash of MPE3's registers into the
+    // file, to compare two runs (x86 interpreter against ARM) step by step
+    extern uint64 g_trace_steps;
+    extern int g_trace_deterministic;
+    static FILE* trace = nullptr;
+    static int trace_init = 0;
+    if (!trace_init) {
+        trace_init = 1;
+        if (const char* e = getenv("NUANCE_TRACE")) {
+            trace = fopen(e, "w");
+            g_trace_deterministic = 1;
+        }
+    }
+
     // Run emulation until video trigger or real-time budget (~16ms for 60fps)
     nuonEnv.trigger_render_video = false;
     uint32 cycles = 0;
@@ -624,6 +639,15 @@ void retro_run(void)
             cycles += MPE_SLICE - 1;
             if (prof) prof_passes += MPE_SLICE;
         } else {
+        if (g_trace_deterministic) {
+            g_trace_steps++;
+            if (trace && (g_trace_steps & 63) == 0 && g_trace_steps < (uint64)400000000) {
+                uint32 h = 2166136261u;
+                for (int r = 0; r < 32; ++r) h = (h ^ nuonEnv.mpe[3].regs[r]) * 16777619u;
+                fprintf(trace, "%llu %08X %08X %08X %08X %08X\n", (unsigned long long)g_trace_steps,
+                        nuonEnv.mpe[0].pcexec, nuonEnv.mpe[1].pcexec, nuonEnv.mpe[2].pcexec, nuonEnv.mpe[3].pcexec, h);
+            }
+        }
 
         if (prof && (cycles & 63) == 0) {
             for (int i = 3; i >= 0; --i) {

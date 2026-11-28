@@ -168,8 +168,15 @@ void TimeOfDay(MPE &mpe)
   }
 }
 
+// testing (libretro.cpp, NUANCE_TRACE): time follows the emulation loop's
+// steps instead of the clock, so two runs of a game do the same thing
+uint64 g_trace_steps;
+int g_trace_deterministic;
+
 uint64 useconds_since_start()
 {
+  if (g_trace_deterministic)
+    return g_trace_steps / 4; // 4 loop steps per microsecond
   _LARGE_INTEGER counter;  
   QueryPerformanceCounter((_LARGE_INTEGER *)&counter);
 
