@@ -1,4 +1,3 @@
-#include <cstdlib>
 #include "Utility.h"
 
 #ifdef _MSC_VER
@@ -148,7 +147,4 @@ void init_supported_CPU_extensions()
 	// takes its scalar fallback. sse2neon still supplies the _mm_* API for the
 	// translation units that reference it unconditionally.
 #endif // NUANCE_ARCH_X86
-	// testing: NUANCE_NO_SIMD takes the scalar paths the ARM build takes
-	if(getenv("NUANCE_NO_SIMD"))
-		SSE_supported = SSE2_supported = SSE3_supported = SSSE3_supported = SSE41_supported = SSE42_supported = SSE4a_supported = SSE5_supported = AVX_supported = false;
 }
