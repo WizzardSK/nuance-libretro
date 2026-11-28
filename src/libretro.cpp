@@ -649,6 +649,19 @@ void retro_run(void)
             }
         }
 
+        // NUANCE_DUMP_AT=<step>: the four MPEs' local memory and both DRAMs
+        // into <trace file>.mem at that step, to compare two runs
+        static uint64 dump_at = 0; static int dump_init = 0;
+        if (!dump_init) { dump_init = 1; if (const char* e = getenv("NUANCE_DUMP_AT")) dump_at = strtoull(e, nullptr, 10); }
+        if (trace && dump_at && g_trace_steps == dump_at) {
+            std::string fn = std::string(getenv("NUANCE_TRACE")) + ".mem";
+            if (FILE* f = fopen(fn.c_str(), "wb")) {
+                for (int i = 0; i < 4; ++i) fwrite(nuonEnv.mpe[i].dtrom, 1, sizeof(nuonEnv.mpe[i].dtrom), f);
+                fwrite(nuonEnv.mainBusDRAM, 1, sizeof(nuonEnv.mainBusDRAM), f);
+                fwrite(nuonEnv.systemBusDRAM, 1, sizeof(nuonEnv.systemBusDRAM), f);
+                fclose(f);
+            }
+        }
         // NUANCE_TRACE_DETAIL=<from>:<to>:<mpe>: from step <from> to <to>,
         // every register of that MPE after each of its steps
         static uint64 det_from = 0, det_to = 0; static int det_mpe = -1, det_init = 0;
