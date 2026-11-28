@@ -320,7 +320,7 @@ void retro_init(void)
 // ---------------------------------------------------------------------------
 // steps per slice, a divisor of the 5000-step timer period; NUANCE_MPE_SLICE
 // in the environment sets another one, for testing
-static uint32 MPE_SLICE = 1000;
+static uint32 MPE_SLICE = 100;   // 1000 let Space Invaders XL's MPEs drift apart (purple screen); 100 and 20 are fine
 static bool opt_mpe_threads;
 
 struct MpeWorker {
