@@ -71,8 +71,33 @@ static inline uint32 regSize(x86Reg r)
 
 // Apply an ALU group op (x86 groupIndex) to W registers: wd = wd OP ws.
 // 0=ADD 1=OR 2=ADC 3=SBB 4=AND 5=SUB 6=XOR 7=CMP 17=MOV
+// Carry polarity. x86 CF is a carry after ADD/ADC and a borrow after
+// SUB/SBB/CMP/NEG; a64 C is a carry after ADDS/ADCS but NOT-borrow after
+// SUBS/SBCS/NEGS. s_cIsCF says whether a64 C currently equals x86 CF (after
+// an add, AND/TEST, or the RCR carry injection) or its inverse (after a
+// subtract): conditions on CF (B, NB, BE, NBE) are chosen by it, and ADC/SBB
+// first turn C the way they need it. Tracked in emit order within a block;
+// the handlers set the flags right before they test them. A fixed B -> LO
+// read an ADD's carry the wrong way round (Ballistic, MPE3 $80070218).
+static bool s_cIsCF = true;
+static const a64::Gp kCarryTmp = a64::w13;
+
+// a64 C = !C, leaving the other flags as they are not needed after it
+static void invertCarry(a64::Assembler& a)
+{
+  a.cset(kCarryTmp, a64::CondCode::kCC);    // 1 if C was clear
+  a.subs(a64::wzr, kCarryTmp, (uint64_t)1); // C = (tmp >= 1)
+  s_cIsCF = !s_cIsCF;
+}
+
 static void aluRR_w(a64::Assembler& a, uint8 gi, const a64::Gp& wd, const a64::Gp& ws)
 {
+  if (gi == 2 && !s_cIsCF) invertCarry(a); // ADC adds x86 CF: a64 ADCS adds C
+  if (gi == 3 && s_cIsCF) invertCarry(a);  // SBB subtracts x86 CF: a64 SBCS subtracts !C
+  switch (gi) {
+    case 0: case 2: case 4: s_cIsCF = true; break;
+    case 3: case 5: case 7: s_cIsCF = false; break;
+  }
   switch (gi) {
     case 0:  a.adds(wd, wd, ws); break;
     case 1:  a.orr (wd, wd, ws); break;
@@ -120,6 +145,7 @@ void NativeCodeCache::X86Emit_Group1RM(const x86Reg regSrc, const uintptr_t base
   if (groupIndex == 7) { // CMP [mem], reg : no writeback
     memLoad(AS, T1.w(), sz, base, index, scale, disp);
     AS.subs(a64::wzr, T1.w(), NJ::w(regSrc));
+    s_cIsCF = false;
     return;
   }
   memLoad(AS, T1.w(), sz, base, index, scale, disp);
@@ -136,7 +162,7 @@ void NativeCodeCache::X86Emit_Group1IR(const intptr_t imm, const x86Reg regDest,
     switch (groupIndex) {
       case 0:  AS.add(xd, xd, T0); break;
       case 5:  AS.sub(xd, xd, T0); break;
-      case 7:  AS.subs(a64::xzr, xd, T0); break;
+      case 7:  AS.subs(a64::xzr, xd, T0); s_cIsCF = false; break;
       case 17: AS.mov(xd, T0); break;
     }
     return;
@@ -156,7 +182,7 @@ void NativeCodeCache::X86Emit_Group1IM(const int32 imm, const x86MemPtr ptrType,
   }
   memLoad(AS, T1.w(), sz, base, index, scale, disp);
   movImm32(AS, T0.w(), (uint32)imm);
-  if (groupIndex == 7) { AS.subs(a64::wzr, T1.w(), T0.w()); return; } // CMP
+  if (groupIndex == 7) { AS.subs(a64::wzr, T1.w(), T0.w()); s_cIsCF = false; return; } // CMP
   aluRR_w(AS, groupIndex, T1.w(), T0.w());
   memStore(AS, T1.w(), sz, base, index, scale, disp);
 }
@@ -238,7 +264,7 @@ void NativeCodeCache::X86Emit_LEA(const x86Reg d, const uintptr_t base, const x8
 // ===========================================================================
 void NativeCodeCache::X86Emit_INCR(const x86Reg r){ AS.add(NJ::w(r), NJ::w(r), (uint64_t)1); }   // x86 INC leaves CF untouched
 void NativeCodeCache::X86Emit_DECR(const x86Reg r){ AS.sub(NJ::w(r), NJ::w(r), (uint64_t)1); }
-void NativeCodeCache::X86Emit_NEGR(const x86Reg r){ AS.negs(NJ::w(r), NJ::w(r)); }
+void NativeCodeCache::X86Emit_NEGR(const x86Reg r){ AS.negs(NJ::w(r), NJ::w(r)); s_cIsCF = false; }
 void NativeCodeCache::X86Emit_NOTR(const x86Reg r){ AS.mvn(NJ::w(r), NJ::w(r)); }
 void NativeCodeCache::X86Emit_BSWAP(const x86Reg r){ AS.rev(NJ::w(r), NJ::w(r)); }
 void NativeCodeCache::X86Emit_BSRRR(const x86Reg d, const x86Reg s)
@@ -248,8 +274,8 @@ void NativeCodeCache::X86Emit_BSRRR(const x86Reg d, const x86Reg s)
   AS.sub(NJ::w(d), T1.w(), T0.w()); // bsr = 31 - clz
 }
 
-void NativeCodeCache::X86Emit_TESTRR(const x86Reg d, const x86Reg s){ AS.tst(NJ::w(d), NJ::w(s)); }
-void NativeCodeCache::X86Emit_TESTIR(const uint32 imm, const x86Reg s){ movImm32(AS, T0.w(), imm); AS.tst(NJ::w(s), T0.w()); }
+void NativeCodeCache::X86Emit_TESTRR(const x86Reg d, const x86Reg s){ AS.tst(NJ::w(d), NJ::w(s)); s_cIsCF = true; }
+void NativeCodeCache::X86Emit_TESTIR(const uint32 imm, const x86Reg s){ movImm32(AS, T0.w(), imm); AS.tst(NJ::w(s), T0.w()); s_cIsCF = true; }
 
 // ===========================================================================
 // Shifts / rotates (immediate)
@@ -279,6 +305,7 @@ void NativeCodeCache::X86Emit_RCRIR(const x86Reg d, const uint8 n)
   AS.ubfx(T0.w(), NJ::w(d), bit, 1);   // T0 = target carry bit (0/1)
   AS.ror(NJ::w(d), NJ::w(d), n & 31);  // best-effort value (unused by handlers)
   AS.subs(a64::wzr, T0.w(), (uint64_t)1); // C = (T0>=1) = bit
+  s_cIsCF = true; // C is the x86 CF the handler wants for its ADC
 }
 
 // Shifts by CL (x86 ecx low 5 bits).
@@ -356,8 +383,41 @@ void NativeCodeCache::X86Emit_IMULMR(const x86MemPtr p, const uintptr_t b, const
 // ===========================================================================
 // CMOVcc / SETcc
 // ===========================================================================
+// a64 condition for an x86 one, by the carry polarity. BE (CF or ZF) and NBE
+// have no single a64 condition when C is the carry itself: those return
+// false and leave 1/0 in kCarryTmp instead, without touching the flags.
+static bool condFor(a64::Assembler& a, int cc, a64::CondCode& out)
+{
+  switch (cc & 0xF) {
+    case X86_CC_B:  out = s_cIsCF ? a64::CondCode::kCS : a64::CondCode::kCC; return true;
+    case X86_CC_NB: out = s_cIsCF ? a64::CondCode::kCC : a64::CondCode::kCS; return true;
+    case X86_CC_BE:
+      if (!s_cIsCF) { out = a64::CondCode::kLS; return true; }
+      a.cset(kCarryTmp, a64::CondCode::kCS);                          // CF
+      a.csinc(kCarryTmp, kCarryTmp, a64::wzr, a64::CondCode::kNE);   // ZF -> 1
+      return false;
+    case X86_CC_NBE:
+      if (!s_cIsCF) { out = a64::CondCode::kHI; return true; }
+      a.cset(kCarryTmp, a64::CondCode::kCC);                          // !CF
+      a.csel(kCarryTmp, kCarryTmp, a64::wzr, a64::CondCode::kNE);    // and !ZF
+      return false;
+    default: out = NJ::toCond(cc); return true;
+  }
+}
+
+static void cmovCC(a64::Assembler& a, int cc, const a64::Gp& d, const a64::Gp& s)
+{
+  a64::CondCode c;
+  if (condFor(a, cc, c)) { a.csel(d, s, d, c); return; }
+  // d = tmp ? s : d, without flags: mask = -tmp
+  a.neg(kCarryTmp, kCarryTmp);
+  a.bic(d, d, kCarryTmp);
+  a.and_(kCarryTmp, s, kCarryTmp);
+  a.orr(d, d, kCarryTmp);
+}
+
 #define CMOV_WRAP(NAME, CC) \
-  void NativeCodeCache::X86Emit_CMOV##NAME##RR(const x86Reg d, const x86Reg s){ AS.csel(NJ::w(d), NJ::w(s), NJ::w(d), NJ::toCond(CC)); }
+  void NativeCodeCache::X86Emit_CMOV##NAME##RR(const x86Reg d, const x86Reg s){ cmovCC(AS, CC, NJ::w(d), NJ::w(s)); }
 CMOV_WRAP(Z,   X86_CC_Z)
 CMOV_WRAP(NZ,  X86_CC_NZ)
 CMOV_WRAP(L,   X86_CC_L)
@@ -369,7 +429,9 @@ CMOV_WRAP(NBE, X86_CC_NBE)
 
 // SETcc writes only the low 8 bits of the target register (x86 semantics).
 #define SET_WRAP(NAME, CC) \
-  void NativeCodeCache::X86Emit_SET##NAME##R(const x86Reg r){ AS.cset(T0.w(), NJ::toCond(CC)); AS.bfxil(NJ::w(r), T0.w(), 0, 8); }
+  void NativeCodeCache::X86Emit_SET##NAME##R(const x86Reg r){ a64::CondCode c; \
+    if (condFor(AS, CC, c)) AS.cset(T0.w(), c); else AS.mov(T0.w(), kCarryTmp); \
+    AS.bfxil(NJ::w(r), T0.w(), 0, 8); }
 SET_WRAP(Z, X86_CC_Z)
 SET_WRAP(S, X86_CC_S)
 SET_WRAP(O, X86_CC_O)
@@ -381,7 +443,9 @@ SET_WRAP(B, X86_CC_B)
 // ===========================================================================
 void NativeCodeCache::X86Emit_JCC_Label(const int8 conditionCode, const uint32 labelIndex)
 {
-  AS.b(NJ::toCond(conditionCode), AsmJit_GetLabel(labelIndex));
+  a64::CondCode c;
+  if (condFor(AS, conditionCode, c)) AS.b(c, AsmJit_GetLabel(labelIndex));
+  else AS.cbnz(kCarryTmp, AsmJit_GetLabel(labelIndex));
 }
 void NativeCodeCache::X86Emit_JMPI_Label(const uint32 labelIndex)
 {
@@ -405,6 +469,7 @@ void NativeCodeCache::X86Emit_CALLI(uintptr_t offset, uint16 /*seg*/)
 //   eax=w19 ecx=w20 edx=w21 ebx=w22 ebp=w23 esi=w24 edi=w25  + x30(LR)
 void NativeCodeCache::X86Emit_PUSHAD()
 {
+  s_cIsCF = true; // a new block: the flags are set before they are tested
   AS.stp(a64::x19, a64::x20, a64::ptr_pre(a64::sp, -64));
   AS.stp(a64::x21, a64::x22, a64::ptr(a64::sp, 16));
   AS.stp(a64::x23, a64::x24, a64::ptr(a64::sp, 32));
