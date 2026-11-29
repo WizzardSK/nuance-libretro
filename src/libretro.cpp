@@ -889,6 +889,9 @@ static MpeIdle mpe_idle[4];
 static inline void mpe_step(uint32 mask, uint32& idleMask)
 {
     for (int i = 3; i >= 0; --i)
+        // MPE3 takes a turn only when the MPE beside it on this thread does too:
+        // Tempest 3000 hangs when MPE3 gains on another MPE (see bMPE3PacketHack)
+        if (i == 3 && (idleMask & mask & ~(1u << 3))) continue;
         if ((mask & (1u << i)) && !(idleMask & (1u << i)) && (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)) {
             MPE& m = nuonEnv.mpe[i];
             if (mpe_idle_skip & (1 << i)) {
