@@ -2206,6 +2206,28 @@ bool MPE::FetchDecodeExecute()
 
       // Differential harness: record this cached block's result (JIT or IL).
       NuanceDiff_TraceBlock(mpeIndex, blockEntryPC, reg_union, 32+3+13);
+      // NUANCE_DISASM=<hex address>:<packets>: the first time a cached block
+      // starts there, print that many packets from it to stderr
+      {
+        static uint32 disAddr = 0, disCount = 0; static int disInit = 0;
+        if(!disInit) { disInit = 1; if(const char* e = getenv("NUANCE_DISASM")) sscanf(e, "%x:%u", &disAddr, &disCount); }
+        if(disCount && blockEntryPC == disAddr)
+        {
+          uint32 addr = disAddr;
+          fprintf(stderr, "DISASM mpe%u block %08X (%u packets, compiled as %d)\n", mpeIndex, disAddr, pNativeCodeCacheEntry->numPackets, (int)pNativeCodeCacheEntry->compileType);
+          for(uint32 k = 0; k < disCount; k++)
+          {
+            char buf[1024];
+            InstructionCacheEntry entry;
+            entry.pcexec = addr;
+            DecompressPacket(GetPointerToMemoryBank(addr), entry);
+            PrintInstructionCachePacket(buf, sizeof(buf), entry);
+            fprintf(stderr, "  %08X: %s\n", addr, buf);
+            addr = entry.pcroute;
+          }
+          disCount = 0;
+        }
+      }
     }
     else
     {
