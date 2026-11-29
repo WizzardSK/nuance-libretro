@@ -888,7 +888,7 @@ static MpeIdle mpe_idle[4];
 
 static inline void mpe_step(uint32 mask, uint32& idleMask)
 {
-    for (int i = 3; i >= 0; --i)
+    for (int i = 3; i >= 0; --i) {
         // MPE3 takes a turn only when the MPE beside it on this thread does too:
         // Tempest 3000 hangs when MPE3 gains on another MPE (see bMPE3PacketHack)
         if (i == 3 && (idleMask & mask & ~(1u << 3))) continue;
@@ -912,6 +912,7 @@ static inline void mpe_step(uint32 mask, uint32& idleMask)
             m.FetchDecodeExecute();
             mpe_steps_done[i] += m.cycleCounter;
         }
+    }
 }
 
 static void mpe_worker_main(MpeWorker* w)
