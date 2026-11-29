@@ -873,12 +873,41 @@ static void mpe_worker_pin(const MpeWorker*) {}
 // one step of the MPEs in mask, in the single loop's order (3 to 0)
 static uint64 mpe_steps_done[4]; // packets run per MPE, each written by one thread only
 
-static inline void mpe_step(uint32 mask)
+// Wait-loop skipping (testing: NUANCE_IDLE_SKIP=1). An MPE whose turn starts
+// at the same address as its last turn, with every register as it was then,
+// is going round a loop that changed nothing: a wait for memory another MPE
+// or the commbus will write (MPE1 and MPE2 poll $20100DE0 between jobs in
+// Merlin Racing; compiled, such a loop takes 32 packets a turn). Once that has
+// happened twice it sits out the rest of the slice, and the MPE sharing its
+// thread gets the time; at the next slice it looks again. The loop's own
+// loads put whatever it waits for into its registers, so a change there makes
+// the next turn differ and it runs on.
+static int mpe_idle_skip = -1;
+struct MpeIdle { uint32 pc; uint32 same; uint32 regs[48]; };
+static MpeIdle mpe_idle[4];
+
+static inline void mpe_step(uint32 mask, uint32& idleMask)
 {
     for (int i = 3; i >= 0; --i)
-        if ((mask & (1u << i)) && (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)) {
-            nuonEnv.mpe[i].FetchDecodeExecute();
-            mpe_steps_done[i] += nuonEnv.mpe[i].cycleCounter;
+        if ((mask & (1u << i)) && !(idleMask & (1u << i)) && (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)) {
+            MPE& m = nuonEnv.mpe[i];
+            if (mpe_idle_skip) {
+                MpeIdle& d = mpe_idle[i];
+                if (m.pcexec == d.pc) {
+                    if (!memcmp(d.regs, m.reg_union, sizeof(d.regs))) {
+                        if (++d.same >= 2) { idleMask |= 1u << i; d.same = 0; continue; }
+                    } else {
+                        memcpy(d.regs, m.reg_union, sizeof(d.regs));
+                        d.same = 0;
+                    }
+                } else {
+                    d.pc = m.pcexec;
+                    memcpy(d.regs, m.reg_union, sizeof(d.regs));
+                    d.same = 0;
+                }
+            }
+            m.FetchDecodeExecute();
+            mpe_steps_done[i] += m.cycleCounter;
         }
 }
 
@@ -899,8 +928,9 @@ static void mpe_worker_main(MpeWorker* w)
         }
         idle = 0;
         seen = g;
-        for (uint32 k = 0; k < MPE_SLICE; ++k)
-            mpe_step(w->mask);
+        uint32 idleMask = 0;
+        for (uint32 k = 0; k < MPE_SLICE && idleMask != w->mask; ++k)
+            mpe_step(w->mask, idleMask);
         w->done.store(g, std::memory_order_release);
     }
 }
@@ -1225,6 +1255,7 @@ static void RunEmulation(const bool bThreaded)
             env = getenv("NUANCE_MPE_THREADS") && atoi(getenv("NUANCE_MPE_THREADS")) != 0;
             if (const char* e = getenv("NUANCE_MPE_SLICE")) { const uint32 v = (uint32)atoi(e); if (v && 5000 % v == 0) MPE_SLICE = v; }
         }
+        if (mpe_idle_skip < 0) mpe_idle_skip = getenv("NUANCE_IDLE_SKIP") && atoi(getenv("NUANCE_IDLE_SKIP")) != 0;
         if (env) mpe_workers_start();
     }
     while (bRun && (bThreaded ? (!emuMainWants.load(std::memory_order_relaxed) && !emuThreadStop.load(std::memory_order_relaxed)) : !nuonEnv.trigger_render_video))
