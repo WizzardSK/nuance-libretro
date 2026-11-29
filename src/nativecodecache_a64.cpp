@@ -93,6 +93,16 @@ static void aluRR_w(a64::Assembler& a, uint8 gi, const a64::Gp& wd, const a64::G
 
 void NativeCodeCache::X86Emit_Group1RR(const x86Reg regDest, const x86Reg regSrc, const uint8 groupIndex)
 {
+  // 8-bit OR/XOR (the handlers pack NUON flags with OR al, ch and the like):
+  // only the low byte of the source, and the destination's upper bits stay,
+  // as x86 does; a 32-bit OR carried leftovers above bit 7 into eax
+  if (NJ::isReg8(regDest) && (groupIndex == 1 || groupIndex == 6)) {
+    AS.uxtb(T0.w(), NJ::w(regSrc));
+    if (groupIndex == 1) AS.orr(NJ::w(regDest), NJ::w(regDest), T0.w());
+    else AS.eor(NJ::w(regDest), NJ::w(regDest), T0.w());
+    return;
+  }
+  assert(!NJ::isReg8(regDest) && "8-bit ALU op other than OR/XOR");
   aluRR_w(AS, groupIndex, NJ::w(regDest), NJ::w(regSrc));
 }
 
@@ -244,7 +254,16 @@ void NativeCodeCache::X86Emit_TESTIR(const uint32 imm, const x86Reg s){ movImm32
 // ===========================================================================
 // Shifts / rotates (immediate)
 // ===========================================================================
-void NativeCodeCache::X86Emit_SHLIR(const x86Reg d, const uint8 n){ AS.lsl(NJ::w(d), NJ::w(d), n & 31); }
+void NativeCodeCache::X86Emit_SHLIR(const x86Reg d, const uint8 n)
+{
+  if (NJ::isReg8(d)) { // 8-bit: shift the low byte only, the rest stays
+    AS.ubfx(T0.w(), NJ::w(d), 0, 8);
+    AS.lsl(T0.w(), T0.w(), n & 31);
+    AS.bfxil(NJ::w(d), T0.w(), 0, 8);
+    return;
+  }
+  AS.lsl(NJ::w(d), NJ::w(d), n & 31);
+}
 void NativeCodeCache::X86Emit_SALIR(const x86Reg d, const uint8 n){ AS.lsl(NJ::w(d), NJ::w(d), n & 31); }
 void NativeCodeCache::X86Emit_SHRIR(const x86Reg d, const uint8 n){ AS.lsr(NJ::w(d), NJ::w(d), n & 31); }
 void NativeCodeCache::X86Emit_SARIR(const x86Reg d, const uint8 n){ AS.asr(NJ::w(d), NJ::w(d), n & 31); }

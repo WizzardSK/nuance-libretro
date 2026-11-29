@@ -56,9 +56,17 @@ inline uint32_t x86RegId(x86Reg reg)
         case x86Reg::x86Reg_cl: case x86Reg::x86Reg_cx: case x86Reg::x86Reg_ecx: return 20;
         case x86Reg::x86Reg_dl: case x86Reg::x86Reg_dx: case x86Reg::x86Reg_edx: return 21;
         case x86Reg::x86Reg_bl: case x86Reg::x86Reg_bx: case x86Reg::x86Reg_ebx: return 22;
-        case x86Reg::x86Reg_ah: case x86Reg::x86Reg_bp: case x86Reg::x86Reg_ebp: return 23;
-        case x86Reg::x86Reg_ch: case x86Reg::x86Reg_si: case x86Reg::x86Reg_esi: return 24;
-        case x86Reg::x86Reg_dh: case x86Reg::x86Reg_di: case x86Reg::x86Reg_edi: return 25;
+        case x86Reg::x86Reg_bp: case x86Reg::x86Reg_ebp: return 23;
+        case x86Reg::x86Reg_si: case x86Reg::x86Reg_esi: return 24;
+        case x86Reg::x86Reg_di: case x86Reg::x86Reg_edi: return 25;
+        // The high bytes (bits 8-15 of eax..ebx on x86) are used only as byte
+        // temporaries (SETcc, then SHL and OR into al while packing NUON flags),
+        // so each gets a caller-saved scratch register of its own; mapped onto
+        // ebp/esi/edi as before, SETcc overwrote the host pointers held there
+        case x86Reg::x86Reg_ah: return 9;
+        case x86Reg::x86Reg_ch: return 10;
+        case x86Reg::x86Reg_dh: return 11;
+        case x86Reg::x86Reg_bh: return 12;
         // sp/esp would be id-for-stack; the handlers never use it as a scratch.
         case x86Reg::x86Reg_sp: case x86Reg::x86Reg_esp: return 26;
         default: return 19;
