@@ -85,7 +85,15 @@ void NuanceDiff_TraceBlock(uint32 mpeIndex, uint32 pc, const uint32* regUnion, u
   static const long traceMax = (getenv("NUANCE_TRACE_MAX") ? atol(getenv("NUANCE_TRACE_MAX")) : 1000000L);
   static FILE* f = fopen(path, "w");
   static long n = 0;
+  // NUANCE_TRACE_SKIP=<blocks>: write nothing for that many traced blocks;
+  // NUANCE_TRACE_EVERY=<n>: then only every n-th (each line starts with its block number)
+  static const unsigned long long skip = getenv("NUANCE_TRACE_SKIP") ? strtoull(getenv("NUANCE_TRACE_SKIP"), nullptr, 10) : 0;
+  static const unsigned long long every = getenv("NUANCE_TRACE_EVERY") ? strtoull(getenv("NUANCE_TRACE_EVERY"), nullptr, 10) : 1;
+  static unsigned long long seen = 0;
+  const unsigned long long idx = seen++;
+  if(idx < skip || ((idx - skip) % (every ? every : 1)) != 0) return;
   if(!f || n >= traceMax) return;
+  if(skip || every > 1) fprintf(f, "#%llu ", idx);
   uint64 h = 1469598103934665603ULL; // FNV-1a over the scalar register file (incl. cc/flags)
   for(uint32 i = 0; i < count; i++) { h ^= regUnion[i]; h *= 1099511628211ULL; }
   static const bool regs = getenv("NUANCE_TRACE_REGS") != nullptr;
