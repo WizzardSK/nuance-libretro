@@ -148,8 +148,9 @@ inline a64::Mem buildAddr(a64::Assembler& a, uintptr_t base,
     } else if (base > 7) {
         a.mov(kAddrScratch, (uint64_t)base);          // absolute host address
     } else {
-        // mapped GP register as a 32-bit base; zero-extend into scratch.
-        a.mov(kAddrScratch.w(), a64::w(baseSlotToId((unsigned)base)));
+        // mapped GP register as a 64-bit base, as on x86-64 (rsi, rdi... hold
+        // host pointers; a 32-bit view cut them off above 4 GB)
+        a.mov(kAddrScratch, a64::x(baseSlotToId((unsigned)base)));
     }
 
     // --- Add signed displacement ---
@@ -161,7 +162,9 @@ inline a64::Mem buildAddr(a64::Assembler& a, uintptr_t base,
 
     // --- Add (zero-extended) index << scale ---
     if (haveIndex) {
-        a.mov(kTmp0.w(), a64::w(baseSlotToId((unsigned)index))); // uxtw: zero-extend 32->64
+        // 64-bit index, as on x86-64: a 32-bit write to the register cleared
+        // its upper half already, as an x86-64 32-bit write does
+        a.mov(kTmp0, a64::x(baseSlotToId((unsigned)index)));
         if (shift)
             a.add(kAddrScratch, kAddrScratch, kTmp0, a64::lsl(shift));
         else
