@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "basetypes.h"
 #include <ctime>
 #define WIN32_LEAN_AND_MEAN
@@ -168,8 +169,16 @@ void TimeOfDay(MPE &mpe)
   }
 }
 
+// testing (libretro.cpp, NUANCE_DETERMINISTIC): time follows the emulation
+// loop's passes instead of the clock, so two runs (JIT and IL) do the same
+uint64 g_det_passes;
+int g_det_time = -1;
+
 uint64 useconds_since_start()
 {
+  if (g_det_time < 0) g_det_time = getenv("NUANCE_DETERMINISTIC") != nullptr;
+  if (g_det_time)
+    return g_det_passes / 4; // 4 loop passes per microsecond
   _LARGE_INTEGER counter;  
   QueryPerformanceCounter((_LARGE_INTEGER *)&counter);
 

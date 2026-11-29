@@ -568,6 +568,7 @@ static void NuanceBench_Run()
     bool measuring = false;
     for (;;) {
         iters++;
+        { extern uint64 g_det_passes; g_det_passes++; }
         for (int i = 3; i >= 0; --i)
             if (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0) {
                 nuonEnv.mpe[i].FetchDecodeExecute();
@@ -627,6 +628,7 @@ void retro_run(void)
     while (bRun && !nuonEnv.trigger_render_video)
     {
         cycles++;
+        { extern uint64 g_det_passes; g_det_passes++; }
 
         for (int i = 3; i >= 0; --i)
             if (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)
