@@ -69,7 +69,8 @@ set_property(TARGET zstd         PROPERTY POSITION_INDEPENDENT_CODE ON)
 
 # The asmjit JIT path emits x86 machine code and the -mssse3 flag are x86-only.
 # On other architectures (e.g. aarch64) build interpreter-only without them.
-if(CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+option(NUANCE_NO_JIT "testing: x86-64 without asmjit (IL blocks)" OFF)
+if(NOT NUANCE_NO_JIT AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
     set(NUANCE_X86_64 TRUE)
 else()
     set(NUANCE_X86_64 FALSE)
