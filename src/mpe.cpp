@@ -88,7 +88,16 @@ void NuanceDiff_TraceBlock(uint32 mpeIndex, uint32 pc, const uint32* regUnion, u
   if(!f || n >= traceMax) return;
   uint64 h = 1469598103934665603ULL; // FNV-1a over the scalar register file (incl. cc/flags)
   for(uint32 i = 0; i < count; i++) { h ^= regUnion[i]; h *= 1099511628211ULL; }
-  fprintf(f, "%u %08x %016llx\n", mpeIndex, pc, (unsigned long long)h);
+  static const bool regs = getenv("NUANCE_TRACE_REGS") != nullptr;
+  if(regs)
+  {
+    // NUANCE_TRACE_REGS: every register instead of the hash, to see which differs
+    fprintf(f, "%u %08x", mpeIndex, pc);
+    for(uint32 i = 0; i < count; i++) fprintf(f, " %08x", regUnion[i]);
+    fprintf(f, "\n");
+  }
+  else
+    fprintf(f, "%u %08x %016llx\n", mpeIndex, pc, (unsigned long long)h);
   if((++n & 0x3FF) == 0) fflush(f);
 }
 
