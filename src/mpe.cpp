@@ -2158,6 +2158,30 @@ bool MPE::FetchDecodeExecute()
 
     const uint32 blockEntryPC = pcexec; // for the JIT<->IL differential trace
     bool skip_to_halt_block = false;
+    // NUANCE_JITSTATS: per MPE, how many steps ran a native block, an IL
+    // block or a single interpreted packet, and the packets in the blocks
+    {
+      static int js = -1; if(js < 0) js = getenv("NUANCE_JITSTATS") != nullptr;
+      if(js)
+      {
+        static uint64 st[4][3], pk[4][2], total;
+        if(nativeCodeCacheEntryPoint)
+        {
+          const int k = pNativeCodeCacheEntry->compileType == SuperBlockCompileType::SUPERBLOCKCOMPILETYPE_NATIVE_CODE_BLOCK ? 0 : 1;
+          st[mpeIndex][k]++; pk[mpeIndex][k] += pNativeCodeCacheEntry->numPackets;
+        }
+        else st[mpeIndex][2]++;
+        if(++total % 20000000 == 0)
+        {
+          for(int m = 0; m < 4; m++)
+            fprintf(stderr, "JITSTATS mpe%d native %llu (%.2f packets) il %llu (%.2f) single %llu\n", m,
+              (unsigned long long)st[m][0], st[m][0] ? (double)pk[m][0] / st[m][0] : 0.0,
+              (unsigned long long)st[m][1], st[m][1] ? (double)pk[m][1] / st[m][1] : 0.0,
+              (unsigned long long)st[m][2]);
+          fflush(stderr);
+        }
+      }
+    }
     if(nativeCodeCacheEntryPoint)
     {
       assert(pNativeCodeCacheEntry);
