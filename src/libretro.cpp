@@ -344,6 +344,7 @@ static bool opt_mpe_threads;
 struct MpeWorker {
     std::thread thread;
     int mpe = 0;
+    uint32 mask = 0; // the MPEs this thread runs, bit i = MPE i
     int cpu = -1; // core the thread is pinned to, -1 = left to the system
     std::atomic<uint32> go{0}, done{0};
 };
@@ -406,6 +407,19 @@ static void mpe_workers_pick_cpus() {}
 static void mpe_worker_pin(const MpeWorker*) {}
 #endif
 
+// testing: NUANCE_MPE_LAYOUT=<worker 0's MPEs>:<worker 1's MPEs>, e.g. 10:23,
+// which MPEs each thread runs; the rest run on the frontend's thread.
+// Default 1:2 (MPE3 and MPE0 on the frontend's thread)
+static uint32 mpe_main_mask = 0x9;
+
+// one step of the MPEs in mask, in the single loop's order (3 to 0)
+static inline void mpe_step(uint32 mask)
+{
+    for (int i = 3; i >= 0; --i)
+        if ((mask & (1u << i)) && (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0))
+            nuonEnv.mpe[i].FetchDecodeExecute();
+}
+
 static void mpe_worker_main(MpeWorker* w)
 {
     mpe_worker_pin(w);
@@ -423,9 +437,8 @@ static void mpe_worker_main(MpeWorker* w)
         }
         idle = 0;
         seen = g;
-        MPE& m = nuonEnv.mpe[w->mpe];
         for (uint32 k = 0; k < MPE_SLICE; ++k)
-            m.FetchDecodeExecute();
+            mpe_step(w->mask);
         w->done.store(g, std::memory_order_release);
     }
 }
@@ -440,6 +453,18 @@ static void mpe_workers_start()
     mpe_workers_quit = false;
     mpe_workers[0].cpu = mpe_workers[1].cpu = -1;
     mpe_workers_pick_cpus();
+    mpe_workers[0].mask = 1u << 1;
+    mpe_workers[1].mask = 1u << 2;
+    if (const char* e = getenv("NUANCE_MPE_LAYOUT")) {
+        uint32 m[2] = {0, 0}; int wi = 0;
+        for (const char* c = e; *c && wi < 2; ++c) {
+            if (*c == ':') wi++;
+            else if (*c >= '0' && *c <= '3') m[wi] |= 1u << (*c - '0');
+        }
+        if (m[0] && m[1] && !(m[0] & m[1])) { mpe_workers[0].mask = m[0]; mpe_workers[1].mask = m[1]; }
+    }
+    mpe_main_mask = 0xF & ~(mpe_workers[0].mask | mpe_workers[1].mask);
+    log_printf("libretro: MPE layout worker0=%X worker1=%X main=%X\n", mpe_workers[0].mask, mpe_workers[1].mask, mpe_main_mask);
     for (int i = 0; i < 2; ++i) {
         mpe_workers[i].mpe = 1 + i;
         mpe_workers[i].go = 0;
@@ -468,11 +493,9 @@ static void mpe_run_slice()
 {
     for (auto& w : mpe_workers)
         w.go.fetch_add(1, std::memory_order_release);
-    for (uint32 k = 0; k < MPE_SLICE; ++k) {
-        if (nuonEnv.MPE3wait_fieldCounter == 0)
-            nuonEnv.mpe[3].FetchDecodeExecute();
-        nuonEnv.mpe[0].FetchDecodeExecute();
-    }
+    if (mpe_main_mask)
+        for (uint32 k = 0; k < MPE_SLICE; ++k)
+            mpe_step(mpe_main_mask);
     for (auto& w : mpe_workers)
         for (uint32 spin = 0; w.done.load(std::memory_order_acquire) != w.go.load(std::memory_order_relaxed); ++spin) {
             if (spin < MPE_SPIN) cpu_relax();
