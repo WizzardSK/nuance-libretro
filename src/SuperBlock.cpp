@@ -1073,7 +1073,8 @@ int32 SuperBlock::FetchSuperBlock(uint32 packetAddress, bool &bContainsBranch)
               // and the packet after the block runs before the branch is taken.
               // The block ends with this branch, so whether it will be native is known
               // here; a native block resolves the branch after the block and needs no NOPs
-              const bool bAddNOPDelaySlots = bForceILBlock || !bCanEmitNativeCode ||
+              // (an IL block also where the JIT is off or NUANCE_FORCE_IL is set, see EmitCodeBlock)
+              const bool bAddNOPDelaySlots = bForceILBlock || !bCanEmitNativeCode || NuanceDiff_ForceIL() || !g_nuanceEnableJIT ||
                 !PacketAllowsNativeCode(packetDelaySlot1) || !PacketAllowsNativeCode(packetDelaySlot2);
               if((!(packetDelaySlot1.packetInfo & PACKETINFO_NOP) && (packetDelaySlot1.nuanceCount != 0)) || bAddNOPDelaySlots)
               {
