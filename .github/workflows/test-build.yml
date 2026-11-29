@@ -1,0 +1,24 @@
+name: test build
+# Linux x86_64 and aarch64 builds of a test branch, as artifacts for testers
+on:
+  workflow_dispatch:
+  push:
+    branches: [jake74-arm64]
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { submodules: recursive }
+      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libx11-dev libglx-dev
+      - run: cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRETRO=ON ${{ matrix.cmake }} "-DCMAKE_C_FLAGS=${{ matrix.flags }}" "-DCMAKE_CXX_FLAGS=${{ matrix.flags }}" "-DCMAKE_SHARED_LINKER_FLAGS=${{ matrix.flags }}" -B build
+      - run: cmake --build build --target nuance_libretro --parallel 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuance_libretro-linux-${{ matrix.arch }}
+          path: build/nuance_libretro.so
