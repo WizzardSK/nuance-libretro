@@ -347,6 +347,10 @@ static void nuance_crash_handler(int sig, siginfo_t* si, void* ctx)
         const bool in = pc >= (uint64)b && pc < (uint64)b + used;
         fprintf(stderr, "  mpe%d pcexec=%08X cache=%p used=%llu %s\n", i, m.pcexec, (const void*)b, (unsigned long long)used, in ? "<- PC IN THIS JIT CACHE" : "");
         if (in) {
+            // the whole cache to <NUANCE_CRASH>.bin, for objdump -b binary -m aarch64
+            char fn[512]; snprintf(fn, sizeof(fn), "%s.bin", getenv("NUANCE_CRASH"));
+            if (FILE* f = fopen(fn, "wb")) { fwrite(b, 1, used, f); fclose(f); }
+            fprintf(stderr, "    pc offset in cache: 0x%llx, dumped to %s\n", (unsigned long long)(pc - (uint64)b), fn);
             const uint32* w = (const uint32*)((pc - 64) & ~3ull);
             for (int k = 0; k < 32; ++k)
                 fprintf(stderr, "    %llx: %08x%s\n", (unsigned long long)(uint64)(w + k), w[k], (uint64)(w + k) == pc ? "  <==" : "");
