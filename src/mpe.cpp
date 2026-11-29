@@ -2157,6 +2157,19 @@ bool MPE::FetchDecodeExecute()
 #endif
 
     const uint32 blockEntryPC = pcexec; // for the JIT<->IL differential trace
+    // NUANCE_DISASM: the registers on entry to that block too
+    if(nativeCodeCacheEntryPoint)
+    {
+      static uint32 preAddr = 0; static int preInit = 0, preDone = 0;
+      if(!preInit) { preInit = 1; if(const char* e = getenv("NUANCE_DISASM")) sscanf(e, "%x", &preAddr); }
+      if(!preDone && preAddr && pcexec == preAddr)
+      {
+        preDone = 1;
+        fprintf(stderr, "ENTRY mpe%u %08X:", mpeIndex, pcexec);
+        for(uint32 r = 0; r < 48; r++) if(reg_union[r]) fprintf(stderr, " %u:%08x", r, reg_union[r]);
+        fprintf(stderr, "\n");
+      }
+    }
     bool skip_to_halt_block = false;
     // NUANCE_JITSTATS: per MPE, how many steps ran a native block, an IL
     // block or a single interpreted packet, and the packets in the blocks
