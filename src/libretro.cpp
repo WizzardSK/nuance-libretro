@@ -328,9 +328,48 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
 extern bool NuanceJit_RunMicroTests(); // src/jit_microtest.cpp
 #endif
 
+#if defined(__linux__) && defined(__aarch64__)
+#include <signal.h>
+#include <ucontext.h>
+// testing: on SIGSEGV/SIGBUS/SIGILL print where it happened, whether the PC is
+// in an MPE's JIT code cache, the code around it and every MPE's pcexec
+static void nuance_crash_handler(int sig, siginfo_t* si, void* ctx)
+{
+    const ucontext_t* uc = (const ucontext_t*)ctx;
+    const uint64 pc = uc->uc_mcontext.pc;
+    fprintf(stderr, "CRASH sig=%d addr=%p pc=%llx lr=%llx\n", sig, si->si_addr, (unsigned long long)pc, (unsigned long long)uc->uc_mcontext.regs[30]);
+    for (int r = 0; r < 31; r += 4)
+        fprintf(stderr, "  x%d=%llx x%d=%llx x%d=%llx x%d=%llx\n", r, (unsigned long long)uc->uc_mcontext.regs[r], r+1, (unsigned long long)(r+1<31?uc->uc_mcontext.regs[r+1]:0), r+2, (unsigned long long)(r+2<31?uc->uc_mcontext.regs[r+2]:0), r+3, (unsigned long long)(r+3<31?uc->uc_mcontext.regs[r+3]:0));
+    for (int i = 0; i < 4; ++i) {
+        MPE& m = nuonEnv.mpe[i];
+        const uint8* b = m.nativeCodeCache.GetBuffer();
+        const uint64 used = m.nativeCodeCache.GetUsedCodeBufferSize();
+        const bool in = pc >= (uint64)b && pc < (uint64)b + used;
+        fprintf(stderr, "  mpe%d pcexec=%08X cache=%p used=%llu %s\n", i, m.pcexec, (const void*)b, (unsigned long long)used, in ? "<- PC IN THIS JIT CACHE" : "");
+        if (in) {
+            const uint32* w = (const uint32*)((pc - 64) & ~3ull);
+            for (int k = 0; k < 32; ++k)
+                fprintf(stderr, "    %llx: %08x%s\n", (unsigned long long)(uint64)(w + k), w[k], (uint64)(w + k) == pc ? "  <==" : "");
+        }
+    }
+    fflush(stderr);
+    _exit(128 + sig);
+}
+static void nuance_install_crash_handler()
+{
+    if (!getenv("NUANCE_CRASH")) return;
+    struct sigaction sa; memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = nuance_crash_handler; sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &sa, nullptr); sigaction(SIGBUS, &sa, nullptr); sigaction(SIGILL, &sa, nullptr);
+}
+#else
+static void nuance_install_crash_handler() {}
+#endif
+
 void retro_init(void)
 {
     log_printf("libretro: retro_init start\n");
+    nuance_install_crash_handler();
     fflush(stderr);
 #if defined(USE_ASMJIT) && (defined(__aarch64__) || defined(_M_ARM64))
     // NUANCE_JITTEST: run the a64 JIT primitive micro-tests and stop, so the
