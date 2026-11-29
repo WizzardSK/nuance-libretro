@@ -891,7 +891,7 @@ static inline void mpe_step(uint32 mask, uint32& idleMask)
     for (int i = 3; i >= 0; --i)
         if ((mask & (1u << i)) && !(idleMask & (1u << i)) && (i != 3 || nuonEnv.MPE3wait_fieldCounter == 0)) {
             MPE& m = nuonEnv.mpe[i];
-            if (mpe_idle_skip) {
+            if (mpe_idle_skip & (1 << i)) {
                 MpeIdle& d = mpe_idle[i];
                 if (m.pcexec == d.pc) {
                     if (!memcmp(d.regs, m.reg_union, sizeof(d.regs))) {
@@ -1255,7 +1255,8 @@ static void RunEmulation(const bool bThreaded)
             env = getenv("NUANCE_MPE_THREADS") && atoi(getenv("NUANCE_MPE_THREADS")) != 0;
             if (const char* e = getenv("NUANCE_MPE_SLICE")) { const uint32 v = (uint32)atoi(e); if (v && 5000 % v == 0) MPE_SLICE = v; }
         }
-        if (mpe_idle_skip < 0) mpe_idle_skip = getenv("NUANCE_IDLE_SKIP") && atoi(getenv("NUANCE_IDLE_SKIP")) != 0;
+        // NUANCE_IDLE_SKIP=<mask>: bit i lets MPE i sit out (1 = all four)
+        if (mpe_idle_skip < 0) { mpe_idle_skip = getenv("NUANCE_IDLE_SKIP") ? atoi(getenv("NUANCE_IDLE_SKIP")) : 0; if (mpe_idle_skip == 1) mpe_idle_skip = 15; }
         if (env) mpe_workers_start();
     }
     while (bRun && (bThreaded ? (!emuMainWants.load(std::memory_order_relaxed) && !emuThreadStop.load(std::memory_order_relaxed)) : !nuonEnv.trigger_render_video))
