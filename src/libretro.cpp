@@ -163,6 +163,20 @@ static uint16 GetInputButtons()
     if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y))     buttons |= CTRLR_BUTTON_C_LEFT;
     if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2))    buttons |= CTRLR_BUTTON_C_DOWN;
     if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2))    buttons |= CTRLR_BUTTON_C_RIGHT;
+    // testing: NUANCE_AUTOPLAY=<first frame> presses buttons by itself from that
+    // frame on, to get through menus into play in unattended runs: Start every
+    // 240 frames, A every 60, B every 90, and a d-pad direction held for 45 frames
+    // in turn
+    static int autoplay_from = -2; static unsigned autoplay_frame = 0;
+    if (autoplay_from == -2) { const char* e = getenv("NUANCE_AUTOPLAY"); autoplay_from = e ? atoi(e) : -1; }
+    if (autoplay_from >= 0 && (int)(++autoplay_frame) >= autoplay_from) {
+        const unsigned f = autoplay_frame - autoplay_from;
+        if (f % 240 < 4) buttons |= CTRLR_BUTTON_START;
+        if (f % 60 >= 30 && f % 60 < 34) buttons |= CTRLR_BUTTON_A;
+        if (f % 90 >= 50 && f % 90 < 54) buttons |= CTRLR_BUTTON_B;
+        static const uint16 dirs[6] = { CTRLR_DPAD_UP, CTRLR_DPAD_LEFT, 0, CTRLR_DPAD_RIGHT, CTRLR_DPAD_DOWN, CTRLR_DPAD_RIGHT };
+        buttons |= dirs[(f / 45) % 6];
+    }
     return buttons;
 }
 
