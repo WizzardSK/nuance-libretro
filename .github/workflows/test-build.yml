@@ -3,7 +3,7 @@ name: test build
 on:
   workflow_dispatch:
   push:
-    branches: [jake74-arm64]
+    branches: [jake74-arm64, jake74-threads]
 jobs:
   linux:
     strategy:
