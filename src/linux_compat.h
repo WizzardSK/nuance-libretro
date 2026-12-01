@@ -225,7 +225,11 @@ inline int localtime_s(struct tm* result, const time_t* timer) {
 
 // _get_timezone replacement
 inline int _get_timezone(long* offset) {
+#if defined(__SWITCH__)
+    *offset = _timezone;
+#else
     *offset = timezone;
+#endif
     return 0;
 }
 
