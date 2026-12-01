@@ -169,7 +169,15 @@ static uint16 GetInputButtons()
 static void context_reset(void)
 {
 #if defined(NUANCE_GLES)
+#if defined(__SWITCH__)
+    if (!nx_gl_load((void (*(*)(const char*))(void))hw_render.get_proc_address)) {
+        log_printf("libretro: GL entry points missing\n");
+        gl_initialized = false;
+        return;
+    }
+#else
     log_printf("libretro: GLES context, no loader needed\n");
+#endif
 #else
     glewExperimental = GL_TRUE;
     GLenum glew_err = glewInit();

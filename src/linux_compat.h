@@ -18,7 +18,11 @@
 #include <cerrno>
 #include <strings.h>
 #include <atomic>
+#if defined(__SWITCH__)
+#include <malloc.h>
+#else
 #include <sys/mman.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 #include <dlfcn.h>
@@ -250,6 +254,20 @@ inline void Sleep(unsigned int ms) {
 #define PAGE_EXECUTE_READWRITE 0x40
 #define PAGE_READWRITE 0x04
 
+#if defined(__SWITCH__)
+// No mmap; nothing is executed from it, the JIT is x86 only
+inline void* VirtualAlloc(void*, size_t size, unsigned int, unsigned int) {
+    void* p = memalign(0x1000, size);
+    if (p)
+        memset(p, 0, size);
+    return p;
+}
+
+inline int VirtualFree(void* addr, size_t, unsigned int) {
+    free(addr);
+    return 1;
+}
+#else
 inline void* VirtualAlloc(void* addr, size_t size, unsigned int, unsigned int prot) {
     int mprot = PROT_READ | PROT_WRITE;
     if (prot == PAGE_EXECUTE_READWRITE)
@@ -269,6 +287,7 @@ inline int VirtualFree(void* addr, size_t size, unsigned int) {
     if (size == 0) size = 64 * 1024 * 1024; // generous upper bound
     return munmap(addr, size) == 0;
 }
+#endif
 
 // FlushInstructionCache
 inline int FlushInstructionCache(void*, void* addr, size_t size) {

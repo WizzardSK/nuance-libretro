@@ -16,6 +16,9 @@
 #else
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
+#if defined(__SWITCH__)
+#include "gl_switch.h"
+#endif
 #endif
 #else
 #include <GL/glew.h>

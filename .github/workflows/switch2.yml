@@ -1,0 +1,34 @@
+# Runs the buildbot's Switch 2 job (libounce-cmake.yml) in its public image.
+name: switch 2
+
+on:
+  push:
+    branches: [switch2]
+
+jobs:
+  libounce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build
+        run: |
+          docker run --rm --user root -v "$PWD":/src -w /src reallibretroretroarch/libretro-build-libounce-devkitpro bash -c '
+            git config --global --add safe.directory "*"
+            source $DEVKITPRO/switch2vars.sh
+            export CFLAGS="$CFLAGS -DHAVE_LIBOUNCE=1" CXXFLAGS="$CXXFLAGS -DHAVE_LIBOUNCE=1"
+            cmake -DBUILD_LIBRETRO=ON . -Bbuild -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/libounce/cmake/Switch2.cmake -DOUNCE_SHARED=ON -DSWITCH2=ON -DLIBRETRO_SUFFIX=_libounce || exit 1
+            cmake --build build --target nuance_libretro -- -k -j4 > make.log 2>&1; rc=$?
+            grep -E -A4 "error:|Error [0-9]|undefined reference|cannot find" make.log | head -400
+            [ $rc = 0 ] || { tail -5 make.log | cut -c1-300; exit 1; }
+            $DEVKITPRO/tools/bin/elf2nro build/nuance_libretro_libounce.elf nuance_libretro_libounce.nro || exit 1
+            T=$DEVKITPRO/devkitA64/bin/aarch64-none-elf
+            $T-readelf -dW build/nuance_libretro_libounce.elf
+            echo "retro_* exported:"; $T-nm -D --defined-only build/nuance_libretro_libounce.elf | grep -c " T retro_"
+            echo "undefined:"; $T-nm -D --undefined-only build/nuance_libretro_libounce.elf
+            ls -la *.nro'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuance_libretro_libounce
+          path: nuance_libretro_libounce.nro
