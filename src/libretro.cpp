@@ -391,7 +391,7 @@ bool retro_load_game(const struct retro_game_info *game)
             if (pos != std::string::npos) soDir = soDir.substr(0, pos);
             else soDir.clear();
         }
-#else
+#elif !defined(__SWITCH__)
         Dl_info dl_info;
         if (dladdr((void*)retro_init, &dl_info) && dl_info.dli_fname) {
             soDir = dl_info.dli_fname;
