@@ -18,7 +18,7 @@ jobs:
             git config --global --add safe.directory "*"
             source $DEVKITPRO/switch2vars.sh
             export CFLAGS="$CFLAGS -DHAVE_LIBOUNCE=1" CXXFLAGS="$CXXFLAGS -DHAVE_LIBOUNCE=1"
-            cmake -DBUILD_LIBRETRO=ON . -Bbuild -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/libounce/cmake/Switch2.cmake -DOUNCE_SHARED=ON -DSWITCH2=ON -DLIBRETRO_SUFFIX=_libounce || exit 1
+            cmake -DBUILD_LIBRETRO=ON . -Bbuild -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/libounce/cmake/Switch2.cmake -DOUNCE_SHARED=ON -DLIBRETRO_SUFFIX=_libounce || exit 1
             cmake --build build --target nuance_libretro -- -k -j4 > make.log 2>&1; rc=$?
             grep -E -A4 "error:|Error [0-9]|undefined reference|cannot find" make.log | head -400
             [ $rc = 0 ] || { tail -5 make.log | cut -c1-300; exit 1; }

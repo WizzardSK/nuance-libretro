@@ -30,7 +30,7 @@ else()
     set(NUANCE_APPLE_MOBILE OFF)
 endif()
 
-if(ANDROID OR NUANCE_APPLE_MOBILE OR SWITCH2)
+if(ANDROID OR NUANCE_APPLE_MOBILE OR NINTENDO_SWITCH2)
     set(NUANCE_GLES ON)
 else()
     set(NUANCE_GLES OFF)
@@ -216,7 +216,7 @@ if(BUILD_LIBRETRO)
     set_target_properties(nuance_libretro PROPERTIES PREFIX "" OUTPUT_NAME "nuance_libretro")
     target_compile_definitions(nuance_libretro PRIVATE LIBRETRO)
     set(NUANCE_TARGET nuance_libretro)
-    if(SWITCH2)
+    if(NINTENDO_SWITCH2)
         # GL through the frontend, and an ELF the buildbot makes an NRO of
         target_sources(nuance_libretro PRIVATE src/gl_switch.cpp)
         set_target_properties(nuance_libretro PROPERTIES OUTPUT_NAME "nuance_libretro_libounce" SUFFIX ".elf")
@@ -271,7 +271,7 @@ target_compile_definitions(${NUANCE_TARGET} PRIVATE
     # Tells the sources they are building against OpenGL ES: no loader, no
     # fixed-function matrix stack, and a GLES2 hardware context to ask for.
     $<$<BOOL:${NUANCE_GLES}>:NUANCE_GLES>
-    $<$<OR:$<BOOL:${NUANCE_APPLE_MOBILE}>,$<BOOL:${SWITCH2}>>:NUANCE_NO_SUBPROCESS>
+    $<$<OR:$<BOOL:${NUANCE_APPLE_MOBILE}>,$<BOOL:${NINTENDO_SWITCH2}>>:NUANCE_NO_SUBPROCESS>
     # Apple deprecated the whole of OpenGL ES in iOS 12 and offers Metal
     # instead. Until someone writes that renderer, every GL call this core
     # makes is a warning - ninety-nine of them, which is enough to hide a real
@@ -309,7 +309,7 @@ target_link_libraries(${NUANCE_TARGET} PRIVATE
     # GLESv3 for the sized texture formats the video buffers use; the library
     # also carries the ES 2 entry points, so there is nothing else to link.
     # Apple has no such library - the same entry points live in a framework.
-    $<$<AND:$<BOOL:${NUANCE_GLES}>,$<NOT:$<BOOL:${NUANCE_APPLE_MOBILE}>>,$<NOT:$<BOOL:${SWITCH2}>>>:GLESv3>
+    $<$<AND:$<BOOL:${NUANCE_GLES}>,$<NOT:$<BOOL:${NUANCE_APPLE_MOBILE}>>,$<NOT:$<BOOL:${NINTENDO_SWITCH2}>>>:GLESv3>
     $<$<BOOL:${NUANCE_APPLE_MOBILE}>:${NUANCE_OPENGLES_FRAMEWORK}>
     # SDL2 is a standalone-only dependency (windowing + audio); the libretro core
     # uses neither. Guarding it out also avoids a CMP0004 hard error when the
@@ -318,8 +318,8 @@ target_link_libraries(${NUANCE_TARGET} PRIVATE
     $<$<NOT:$<BOOL:${BUILD_LIBRETRO}>>:${SDL2_LIBRARIES}>
     # Bionic has the pthread functions in libc itself and ships no libpthread
     # to link, so asking for one is an error rather than a no-op there.
-    $<$<AND:$<NOT:$<PLATFORM_ID:Windows>>,$<NOT:$<BOOL:${ANDROID}>>,$<NOT:$<BOOL:${SWITCH2}>>>:pthread>
-    $<$<AND:$<NOT:$<PLATFORM_ID:Windows>>,$<NOT:$<BOOL:${SWITCH2}>>>:dl>
+    $<$<AND:$<NOT:$<PLATFORM_ID:Windows>>,$<NOT:$<BOOL:${ANDROID}>>,$<NOT:$<BOOL:${NINTENDO_SWITCH2}>>>:pthread>
+    $<$<AND:$<NOT:$<PLATFORM_ID:Windows>>,$<NOT:$<BOOL:${NINTENDO_SWITCH2}>>>:dl>
     $<$<NOT:$<PLATFORM_ID:Windows>>:m>
 )
 
