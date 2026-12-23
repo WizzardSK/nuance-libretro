@@ -9,6 +9,7 @@
 #include "Bios.h"
 #include "mpe.h"
 #include "media.h"
+#include "content_file.h"
 #include "mpe_alloc.h"
 #include "NuonEnvironment.h"
 #include "NuonMemoryMap.h"
@@ -404,14 +405,14 @@ void MediaOpen(MPE &mpe)
 #ifndef _WIN32
       // Case-insensitive file open: if file not found, try lowercase name
       {
-        FILE* testf = fopen(fileNameArray[handle].c_str(), "rb");
+        FILE* testf = content_fopen(fileNameArray[handle].c_str(), "rb");
         if (!testf) {
           // Try lowercasing the filename part
           std::string dir = baseString;
           std::string lname = name;
           for (auto& c : lname) c = tolower(c);
           std::string tryPath = dir + lname;
-          testf = fopen(tryPath.c_str(), "rb");
+          testf = content_fopen(tryPath.c_str(), "rb");
           if (testf) {
             fileNameArray[handle] = tryPath;
           } else {
@@ -419,7 +420,7 @@ void MediaOpen(MPE &mpe)
             std::string uname = name;
             for (auto& c : uname) c = toupper(c);
             tryPath = dir + uname;
-            testf = fopen(tryPath.c_str(), "rb");
+            testf = content_fopen(tryPath.c_str(), "rb");
             if (testf) fileNameArray[handle] = tryPath;
           }
         }
@@ -534,9 +535,7 @@ void MediaRead(MPE &mpe)
   uint32 readCount = 0;
   bool   ioAttempted = false;
 
-  FILE* inFile = nullptr;
-  if(fopen_s(&inFile, fileNameArray[handle].c_str(), "rb") != 0)
-    inFile = nullptr;
+  FILE* inFile = content_fopen(fileNameArray[handle].c_str(), "rb");
 
   if(inFile)
   {

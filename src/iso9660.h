@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <cerrno>
+#include "content_file.h"
 
 #ifdef _MSC_VER
 #define WIN32_LEAN_AND_MEAN
@@ -17,13 +18,13 @@
 #endif
 
 #if defined(_MSC_VER)
-#define ISO_FOPEN fopen
+#define ISO_FOPEN content_fopen
 #define ISO_FSEEK(f, off, w) _fseeki64(f, (__int64)(off), w)
 #elif defined(__i386__) || defined(_M_IX86)
-#define ISO_FOPEN fopen64
+#define ISO_FOPEN content_fopen
 #define ISO_FSEEK(f, off, w) fseeko64(f, (off64_t)(off), w)
 #else
-#define ISO_FOPEN fopen
+#define ISO_FOPEN content_fopen
 #define ISO_FSEEK(f, off, w) fseeko(f, (off_t)(off), w)
 #endif
 #include <cstring>

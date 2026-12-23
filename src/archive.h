@@ -19,6 +19,15 @@
 // Returns an empty string if extraction failed or no boot file could be found
 std::string ResolveGameFile(const char* inputPath);
 
+// A boot file that only the libretro frontend can open (a saf:// path) is
+// copied to a temp dir to be loaded; the disc's other files are still read
+// next to the original. True then, with the original's path in originalPath.
+bool ResolvedFromFrontendCopy(std::string& originalPath);
+
+// A folder to make the temp dirs in when the system's is unusable: Android
+// has no /tmp (the libretro core passes its save directory)
+void SetArchiveTempFallback(const std::string& dir);
+
 // Tear down any temp dirs / mounts created by ResolveGameFile()
 // Call once at shutdown, but safe to call multiple times
 void CleanupArchives();

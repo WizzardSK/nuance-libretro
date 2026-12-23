@@ -125,6 +125,7 @@ endif()
 # Main executable sources
 set(NUANCE_SOURCES
     src/archive.cpp
+    src/content_file.cpp
     src/audio.cpp
     src/bdma_type12.cpp
     src/bdma_type5.cpp
@@ -212,7 +213,7 @@ if(BUILD_LIBRETRO)
     # build has no imgui (imgui_static is standalone-only) and pulling it in
     # dragged X11 headers into a build that has none on macOS.
     list(FILTER NUANCE_SOURCES EXCLUDE REGEX "NuanceMain|GLWindow|InputManager|NuanceUI|imgui_impl")
-    add_library(nuance_libretro SHARED ${NUANCE_SOURCES} src/libretro.cpp)
+    add_library(nuance_libretro SHARED ${NUANCE_SOURCES} src/libretro.cpp src/libretro_vfs.c)
     set_target_properties(nuance_libretro PROPERTIES PREFIX "" OUTPUT_NAME "nuance_libretro")
     target_compile_definitions(nuance_libretro PRIVATE LIBRETRO)
     set(NUANCE_TARGET nuance_libretro)

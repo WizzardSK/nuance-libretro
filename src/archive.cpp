@@ -1,5 +1,6 @@
 #include "archive.h"
 #include "iso9660.h"
+#include "content_file.h"
 
 #include <cstdio>
 #include <cstring>
@@ -33,6 +34,9 @@ extern std::string g_ISOPath;
 extern std::string g_ISOPrefix;
 
 namespace {
+
+std::string g_tempFallback;
+std::string g_frontendOriginal;
 
 // Boot file names we look for (case-insensitive)
 // The in-archive directory prefix (NUON/, nuon/, Nuon/) is handled by callers
@@ -75,7 +79,7 @@ bool IsZipPath(const std::string& s)
 bool IsChdPath(const std::string& s)
 {
   if (HasExtensionICase(s, ".chd")) return true;
-  FILE* fp = fopen(s.c_str(), "rb");
+  FILE* fp = content_fopen(s.c_str(), "rb");
   if (!fp) return false;
   char magic[8] = {};
   const size_t n = fread(magic, 1, 8, fp);
@@ -150,9 +154,16 @@ std::string MakeTempDir()
   }
   return std::string();
 #else
-  char tmpl[] = "/tmp/nuance_XXXXXX";
-  char* dir = mkdtemp(tmpl);
-  return dir ? std::string(dir) : std::string();
+  std::vector<std::string> bases;
+  if (const char* env = getenv("TMPDIR"); env && *env) bases.push_back(env);
+  bases.push_back("/tmp");
+  if (!g_tempFallback.empty()) bases.push_back(g_tempFallback);
+  for (const std::string& base : bases) {
+    std::string tmpl = base + "/nuance_XXXXXX";
+    if (mkdtemp(&tmpl[0]))
+      return tmpl;
+  }
+  return std::string();
 #endif
 }
 
@@ -167,7 +178,20 @@ std::string MakeTempDir()
 std::string ExtractChdToIso(const char* chdPath, const std::string& tempDir)
 {
   chd_file* chd = nullptr;
-  const chd_error openErr = chd_open(chdPath, CHD_OPEN_READ, nullptr, &chd);
+  // A path only the frontend can open is handed to libchdr as an open stream,
+  // which chd_close leaves open: closed here once the CHD is.
+  FILE* stream = nullptr;
+  chd_error openErr;
+  if (content_path_has_scheme(chdPath)) {
+    stream = content_fopen(chdPath, "rb");
+    openErr = stream ? chd_open_file(stream, CHD_OPEN_READ, nullptr, &chd) : CHDERR_FILE_NOT_FOUND;
+  } else {
+    openErr = chd_open(chdPath, CHD_OPEN_READ, nullptr, &chd);
+  }
+  struct CloseStream {
+    FILE*& f;
+    ~CloseStream() { if (f) fclose(f); }
+  } closeStream{stream};
   if (openErr != CHDERR_NONE) {
     fprintf(stderr, "chd_open(%s) failed: %s\n", chdPath, chd_error_string(openErr));
     return std::string();
@@ -259,7 +283,18 @@ bool ExtractZipBootOrIso(const char* zipPath, const std::string& tempDir, std::s
 {
   mz_zip_archive zip;
   memset(&zip, 0, sizeof(zip));
-  if (!mz_zip_reader_init_file(&zip, zipPath, 0))
+  // A path only the frontend can open is read from a stream, which
+  // mz_zip_reader_end leaves open: closed when this returns.
+  FILE* stream = nullptr;
+  struct CloseStream {
+    FILE*& f;
+    ~CloseStream() { if (f) fclose(f); }
+  } closeStream{stream};
+  if (content_path_has_scheme(zipPath)) {
+    stream = content_fopen(zipPath, "rb");
+    if (!stream || !mz_zip_reader_init_cfile(&zip, stream, 0, 0))
+      return false;
+  } else if (!mz_zip_reader_init_file(&zip, zipPath, 0))
     return false;
 
   const mz_uint numFiles = mz_zip_reader_get_num_files(&zip);
@@ -449,8 +484,21 @@ std::string MountAndFind(const char* archivePath)
 
 //
 
+bool ResolvedFromFrontendCopy(std::string& originalPath)
+{
+  if (g_frontendOriginal.empty()) return false;
+  originalPath = g_frontendOriginal;
+  return true;
+}
+
+void SetArchiveTempFallback(const std::string& dir)
+{
+  g_tempFallback = dir;
+}
+
 std::string ResolveGameFile(const char* inputPath)
 {
+  g_frontendOriginal.clear();
   if (!inputPath || !*inputPath) return std::string();
   const std::string input(inputPath);
 
@@ -497,6 +545,30 @@ std::string ResolveGameFile(const char* inputPath)
       return result;
     return MountAndFind(inputPath);
 #endif
+  }
+
+  // A boot file only the frontend can open: loaded from a copy (the COFF
+  // loader reads by file descriptor), the data files still from its folder.
+  if (content_path_has_scheme(inputPath)) {
+    FILE* in = content_fopen(inputPath, "rb");
+    if (!in) return std::string();
+    const std::string tempDir = MakeTempDir();
+    if (tempDir.empty()) { fclose(in); return std::string(); }
+    g_tempPaths.push_back(tempDir);
+    const std::string copy = tempDir + PATH_SEP + Basename(inputPath);
+    FILE* out = fopen(copy.c_str(), "wb");
+    bool ok = out != nullptr;
+    std::vector<char> buf(1 << 16);
+    size_t n;
+    while (ok && (n = fread(buf.data(), 1, buf.size(), in)) > 0)
+      ok = fwrite(buf.data(), 1, n, out) == n;
+    ok = !ferror(in) && ok;
+    fclose(in);
+    if (out && fclose(out) != 0) ok = false;
+    if (!ok) return std::string();
+    g_tempPaths.push_back(copy);
+    g_frontendOriginal = input;
+    return copy;
   }
 
 #if defined(_WIN32) || defined(NUANCE_NO_SUBPROCESS)

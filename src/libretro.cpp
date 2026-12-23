@@ -37,6 +37,8 @@
 #include "timer.h"
 #include "Bios.h"
 #include "archive.h"
+#include "content_file.h"
+#include "libretro_vfs.h"
 
 // GLWindow stubs for libretro (no windowing needed)
 #include "GLWindow.h"
@@ -241,6 +243,9 @@ static void context_destroy(void)
 void retro_set_environment(retro_environment_t cb)
 {
     environ_cb = cb;
+    // Content in a folder picked through Android's storage access (saf://)
+    // is read through RetroArch's VFS
+    nuance_vfs_init(cb);
     struct retro_log_callback logging;
     if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging))
         log_cb = logging.log;
@@ -353,6 +358,11 @@ bool retro_load_game(const struct retro_game_info *game)
         log_printf("libretro: HW render OK\n"); fflush(stderr);
     }
 
+    // Android has no /tmp for the extracted boot files: the save directory then
+    const char* saveDir = nullptr;
+    if (environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saveDir) && saveDir && *saveDir)
+        SetArchiveTempFallback(saveDir);
+
     // Find game file
     log_printf("libretro: ResolveGameFile(%s)...\n", game->path); fflush(stderr);
     std::string gamePath = ResolveGameFile(game->path);
@@ -433,7 +443,8 @@ bool retro_load_game(const struct retro_game_info *game)
         return false;
     }
 
-    nuonEnv.SetDVDBaseFromFileName(gamePath.c_str());
+    std::string original;
+    nuonEnv.SetDVDBaseFromFileName(ResolvedFromFrontendCopy(original) ? original.c_str() : gamePath.c_str());
     for(int i=0;i<4;i++) log_printf("libretro: mpe%d inten1=%08X inten2sel=%u intsrc=%08X intctl=%08X mpectl=%08X\n", i, nuonEnv.mpe[i].inten1, nuonEnv.mpe[i].inten2sel, nuonEnv.mpe[i].intsrc, nuonEnv.mpe[i].intctl, nuonEnv.mpe[i].mpectl); fflush(stderr);
     nuonEnv.mpe[3].Go();
     // Process any pending comm requests from BIOS init before starting emulation
